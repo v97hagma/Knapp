@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Garageport</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; min-height: 100vh; padding: 32px;
+    display: flex; align-items: center; justify-content: center;
+    background: #14171a; color: #f2f4f5;
+    font: 24px/1.4 system-ui, sans-serif;
+  }
+  main { width: 100%; max-width: 720px; text-align: center; }
+  button {
+    width: 100%; border: 0; border-radius: 24px; padding: 28px;
+    background: #2f7d4f; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+  }
+  #run { min-height: 300px; font-size: 52px; }
+  button:active { background: #256640; }
+  button:disabled { background: #3a4148; color: #c3cad0; cursor: default; }
+  #status { min-height: 68px; margin: 24px 0 0; }
+  form { text-align: left; }
+  label { display: block; margin: 0 0 20px; }
+  input {
+    width: 100%; margin-top: 8px; padding: 18px; border-radius: 12px;
+    border: 2px solid #5b656e; background: #20252a; color: #fff; font: inherit;
+  }
+</style>
+</head>
+<body>
+<main>
+  <section id="control" hidden>
+    <button id="run" type="button">Kör porten</button>
+    <p id="status" role="status">Titta att det är fritt innan du trycker.</p>
+  </section>
+  <form id="setup" hidden>
+    <h1>Ställ in en gång</h1>
+    <label>Homey-ID
+      <input id="hid" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    </label>
+    <label>Händelsenamn
+      <input id="evt" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    </label>
+    <button type="submit">Klar</button>
+    <p>Spara sedan sidan som favorit. Uppgifterna följer med i favoritens adress.</p>
+  </form>
+</main>
+<script>
+  // Uppgifterna ligger efter # i adressen. Den delen skickas inte till webbservern.
+  // Webhooken anropas bara vid knapptryck, aldrig när sidan laddas.
+  const LOCK_SECONDS = 30; // Samma tid som spärren i Homey-flowet.
+  const $ = id => document.getElementById(id);
+  let config = null;
+
+  function readConfig() {
+    const p = new URLSearchParams(location.hash.slice(1));
+    const id = p.get('id'), event = p.get('event');
+    config = id && event ? { id, event } : null;
+    $('control').hidden = !config;
+    $('setup').hidden = !!config;
+  }
+
+  $('setup').addEventListener('submit', e => {
+    e.preventDefault();
+    const id = $('hid').value.trim(), event = $('evt').value.trim();
+    if (id && event) location.hash = new URLSearchParams({ id, event }).toString();
+  });
+
+  $('run').addEventListener('click', async () => {
+    if (!config || $('run').disabled) return;
+    const btn = $('run');
+    btn.disabled = true;
+    btn.textContent = 'Skickar …';
+    $('status').textContent = '';
+    const url = 'https://webhook.homey.app/' + encodeURIComponent(config.id) +
+                '/' + encodeURIComponent(config.event);
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 10000);
+    try {
+      // no-cors: anropet går iväg, men sidan får inte läsa Homeys svar.
+      await fetch(url, { mode: 'no-cors', cache: 'no-store', signal: abort.signal });
+      $('status').textContent = 'Skickat. Kontrollera att porten rör sig.';
+    } catch {
+      $('status').textContent = 'Fick inget svar. Kommandot kan ändå ha gått fram, så titta på porten innan du försöker igen.';
+    }
+    clearTimeout(timer);
+    let left = LOCK_SECONDS;
+    btn.textContent = 'Vänta ' + left + ' s';
+    const tick = setInterval(() => {
+      left--;
+      if (left > 0) { btn.textContent = 'Vänta ' + left + ' s'; return; }
+      clearInterval(tick);
+      btn.disabled = false;
+      btn.textContent = 'Kör porten';
+    }, 1000);
+  });
+
+  addEventListener('hashchange', readConfig);
+  readConfig();
+</script>
+</body>
+</html>
